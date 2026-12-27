@@ -51,6 +51,11 @@ def normalize_memory(raw: dict[str, Any]) -> dict[str, Any]:
         "ring_angle": raw.get("ring_angle"),
         "ring_tier": raw.get("ring_tier"),
         "anim_pending": None,
+        "mood_word": str(raw.get("mood_word") or "")[:32],
+        "mood_type": str(raw.get("mood_type") or "")[:32],
+        "mood_note": str(raw.get("mood_note") or "")[:240],
+        "emotion_snapshot": raw.get("emotion_snapshot") if isinstance(raw.get("emotion_snapshot"), dict) else {},
+        "is_active_week": bool(raw.get("is_active_week", False)),
     }
 
 

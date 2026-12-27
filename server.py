@@ -66,13 +66,26 @@ class TreeHandler(BaseHTTPRequestHandler):
                 memory_id = unquote(path[len("/api/starmap/star/"):])
                 if not memory_id or len(memory_id) > 256 or any(ord(ch) < 32 for ch in memory_id):
                     return self._json({"error": "invalid memory ID"}, 400)
-                record = ADAPTER.get_memory(memory_id)
-                record = normalize_memory(record) if record else None
+                raw = ADAPTER.get_memory(memory_id)
+                record = normalize_memory(raw) if raw else None
                 if not record or record["id"] != memory_id:
                     return self._json({"error": "not found"}, 404)
-                return self._json({"content": record["content"]})
+                return self._json(
+                    {
+                        "content": record["content"],
+                        "mood_word": raw.get("mood_word") or "",
+                        "mood_type": raw.get("mood_type") or "",
+                        "mood_note": raw.get("mood_note") or "",
+                        "emotion_snapshot": raw.get("emotion_snapshot") or {},
+                        "echo_emotion": raw.get("echo_emotion") or {},
+                        "raw_turns_text": raw.get("raw_turns_text") or "",
+                    }
+                )
             if path == "/api/worldtree/edges":
-                return self._json({"edges": ADAPTER.get_edges(), "why": {}})
+                raw_edges = ADAPTER.get_edges()
+                if isinstance(raw_edges, dict) and "edges" in raw_edges:
+                    return self._json({"edges": raw_edges.get("edges") or {}, "why": raw_edges.get("why") or {}})
+                return self._json({"edges": raw_edges, "why": {}})
             if path == "/api/starmap/branch-prune":
                 return self._json(self._state())
             if path == "/api/starmap/lifecycle":
