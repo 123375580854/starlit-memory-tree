@@ -125,9 +125,9 @@ body.cinema.cinema-idle .cinema-shortcuts{opacity:0}
 #memScrim{position:fixed;inset:0;z-index:20;background:transparent;opacity:0;pointer-events:none;transition:opacity .4s ease}
 #memScrim.show{opacity:1;pointer-events:none}
 #memCard{position:fixed;left:0;right:0;bottom:0;z-index:21;
-  max-height:52vh;display:flex;flex-direction:column;
+  max-height:60vh;display:flex;flex-direction:column;
   padding:42px 26px calc(22px + env(safe-area-inset-bottom));
-  background:linear-gradient(to top,rgba(8,4,18,.93) 34%,rgba(8,4,18,.5) 68%,rgba(8,4,18,0));
+  background:linear-gradient(to top,rgba(8,4,18,.95) 40%,rgba(16,8,30,.72) 76%,rgba(8,4,18,0));
   opacity:0;transform:translateY(22px);pointer-events:none;
   transition:opacity .55s ease,transform .55s ease}
 #memCard.show{opacity:1;transform:translateY(0);pointer-events:auto}
@@ -141,7 +141,7 @@ body.cinema.cinema-idle .cinema-shortcuts{opacity:0}
 #memCard .c-title .en{font-family:Georgia,serif;font-style:italic;font-size:12.5px;
   color:rgba(230,205,242,.7);letter-spacing:.1em;margin-top:1px}
 #memCard .c-close{border:none;background:transparent;color:rgba(230,205,242,.55);font-size:20px;cursor:pointer;padding:2px 4px;align-self:flex-start}
-#memCard .c-meta{display:flex;align-items:center;gap:10px;margin:10px 0 12px}
+#memCard .c-meta{display:flex;align-items:center;gap:10px;margin:10px 0 10px;flex-wrap:wrap}
 #memCard .c-date{font-family:Georgia,serif;font-style:italic;font-size:13px;color:rgba(232,208,244,.75)}
 #memCard .c-tag{font-size:11px;color:#f5d9ee;background:rgba(210,140,200,.2);
   padding:3px 11px;border-radius:99px;border:1px solid rgba(230,170,220,.25)}
@@ -151,6 +151,24 @@ body.cinema.cinema-idle .cinema-shortcuts{opacity:0}
 #memCard .c-body::-webkit-scrollbar-thumb{background:rgba(230,180,230,.25);border-radius:3px}
 #memCard .c-fact{position:relative;padding:8px 0 8px 20px;border-bottom:1px solid rgba(230,180,230,.08)}
 #memCard .c-fact::before{content:"❀";position:absolute;left:0;top:9px;font-size:10px;color:#e89ad8;opacity:.75}
+.c-mood-box{display:none;margin:0 0 11px;padding:10px 13px;border-radius:16px;
+  border:1px solid rgba(242,175,219,.26);
+  background:linear-gradient(135deg,rgba(82,42,92,.46),rgba(33,18,52,.58));
+  backdrop-filter:blur(12px)}
+.c-mood-box.on{display:block;animation:memCardSwap .26s ease both}
+.c-mood-top{display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:12px;color:#ffdff2}
+.c-mood-pill{display:inline-flex;align-items:center;gap:4px;padding:2px 10px;border-radius:999px;
+  background:rgba(242,162,204,.22);border:1px solid rgba(242,162,204,.4);color:#ffeaf7;font-size:11.5px}
+.c-mood-echo{font-size:11px;color:rgba(222,200,240,.72);margin-left:auto}
+.c-mood-note{margin-top:6px;font-size:12.5px;line-height:1.65;color:#f6d9eb}
+.c-mood-dims{display:flex;gap:6px;flex-wrap:wrap;margin-top:7px}
+.c-mood-dim{font-size:10.5px;color:rgba(235,214,244,.75);background:rgba(255,255,255,.07);
+  border-radius:999px;padding:2px 8px}
+.c-raw-toggle{margin-top:7px;border:1px solid rgba(242,162,204,.25);border-radius:999px;
+  background:rgba(255,255,255,.06);color:#f3d2e8;font-size:11px;padding:3px 10px;cursor:pointer}
+.c-raw-box{display:none;margin-top:8px;padding:8px 10px;border-radius:12px;
+  background:rgba(12,6,22,.55);font-size:12px;line-height:1.65;color:rgba(241,226,246,.85);white-space:pre-wrap}
+.c-raw-box.on{display:block}
 .safe-dew{--dew-color:#dedaff;position:fixed;z-index:4;width:8px;height:12px;pointer-events:auto;cursor:pointer;
   border:1px solid color-mix(in srgb,var(--dew-color) 72%,white);border-radius:58% 58% 62% 62% / 72% 72% 40% 40%;
   background:radial-gradient(circle at 36% 29%,rgba(255,255,255,.72) 0 8%,color-mix(in srgb,var(--dew-color) 76%,white) 22%,color-mix(in srgb,var(--dew-color) 68%,#5d457d) 68%,color-mix(in srgb,var(--dew-color) 32%,transparent) 100%);
@@ -327,6 +345,7 @@ body.daylight .head p{color:#8a5f6e}
     <button class="c-close" onclick="closeCard()">✕</button>
   </div>
   <div class="c-meta"><span class="c-date" id="cDate"></span><span class="c-tag" id="cTag"></span></div>
+  <div class="c-mood-box" id="cMoodBox"></div>
   <div class="c-body" id="cBody"></div>
   <div class="c-linked" id="cLinked" style="display:none"></div>
 </div>
@@ -374,4 +393,82 @@ body.daylight .head p{color:#8a5f6e}
   <button class="ring-btn tune-toggle" id="preview10000Btn">万星模拟</button>
 </div>
 <footer class="dock"><div class="hint">拖动旋转 · 双指缩放</div><div class="cards" id="cards"></div></footer>
+<script>
+(function(){
+  const ICONS = {
+    affection:'💗', shy:'🌸', longing:'⭐', pride:'👑', discovery:'✨',
+    empathy:'💧', grievance:'🫧', loss:'🍃', anger:'💢', jealousy:'🍋',
+    joy:'🌷', touch:'🤍', guilt:'🩹', calm:'🌙'
+  };
+  const DIM_CN = {
+    joy:'愉悦', intimacy:'亲密', trust:'信任', longing:'思念',
+    grievance:'委屈', concern:'心疼', jealousy:'吃醋', arousal:'唤醒'
+  };
+  function esc(s){
+    return String(s||'').replace(/[&<>"]/g, m=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[m]));
+  }
+  function renderMoodBox(data){
+    const box = document.getElementById('cMoodBox');
+    if(!box) return;
+    if(document.body.classList.contains('visitor-mode') || (!data.mood_word && !data.mood_note && !(data.emotion_snapshot && data.emotion_snapshot.dimensions) && !data.raw_turns_text)){
+      box.classList.remove('on');
+      box.innerHTML = '';
+      return;
+    }
+    const icon = ICONS[data.mood_type] || '💫';
+    const snap = data.emotion_snapshot || {};
+    const dims = snap.dimensions || {};
+    const dimChips = Object.entries(dims)
+      .filter(([,v])=> typeof v === 'number' && v >= 0.25)
+      .sort((a,b)=>b[1]-a[1])
+      .slice(0,4)
+      .map(([k,v])=>`<span class="c-mood-dim">${DIM_CN[k]||k} ${Math.round(v*100)}%</span>`)
+      .join('');
+    const echoTxt = data.echo_emotion && data.echo_emotion.dominant
+      ? `此刻回响：${data.echo_emotion.dominant} · ${data.echo_emotion.mood_desc||''}`
+      : (snap.dominant ? `当时心境：${snap.dominant}` : '');
+    let html = '<div class="c-mood-top">';
+    if(data.mood_word) html += `<span class="c-mood-pill">${icon} ${esc(data.mood_word)}</span>`;
+    if(echoTxt) html += `<span class="c-mood-echo">${esc(echoTxt)}</span>`;
+    html += '</div>';
+    if(data.mood_note) html += `<div class="c-mood-note">「${esc(data.mood_note)}」</div>`;
+    if(dimChips) html += `<div class="c-mood-dims">${dimChips}</div>`;
+    if(data.raw_turns_text){
+      html += `<button type="button" class="c-raw-toggle" id="cRawToggle">展开当年原话</button>`;
+      html += `<div class="c-raw-box" id="cRawBox">${esc(data.raw_turns_text)}</div>`;
+    }
+    box.innerHTML = html;
+    box.classList.add('on');
+    const btn = document.getElementById('cRawToggle');
+    const raw = document.getElementById('cRawBox');
+    if(btn && raw){
+      btn.onclick = () => {
+        const open = raw.classList.toggle('on');
+        btn.textContent = open ? '收起原话' : '展开当年原话';
+      };
+    }
+  }
+  const origFetch = window.fetch.bind(window);
+  window.fetch = async function(input, init){
+    const res = await origFetch(input, init);
+    const url = typeof input === 'string' ? input : (input && input.url || '');
+    if(url.includes('/api/starmap/star/') && res.ok){
+      try {
+        const clone = res.clone();
+        clone.json().then(d => renderMoodBox(d)).catch(()=>{});
+      } catch(e){}
+    }
+    return res;
+  };
+  const cardEl = document.getElementById('memCard');
+  if(cardEl){
+    new MutationObserver(()=>{
+      if(!cardEl.classList.contains('show')){
+        const box = document.getElementById('cMoodBox');
+        if(box){ box.classList.remove('on'); box.innerHTML = ''; }
+      }
+    }).observe(cardEl, {attributes:true, attributeFilter:['class']});
+  }
+})();
+</script>
 <script type="module" src="/static/tree-app.js"></script></body></html>
