@@ -54,10 +54,15 @@ export function createWardrobePearl(camera, controls, overrides = {}, opt = {}) 
     const MOBILE = matchMedia("(max-width: 820px)").matches || navigator.maxTouchPoints > 1;
     const PREVIEW_Q = MOBILE ? .1 : .16;
     if (MOBILE) {
-        VIEW_DEFAULTS._dust = 45e3;
-        VIEW_DEFAULTS._bed = 32e3;
-        VIEW_DEFAULTS._bright = 700;
-        RIVER_TUNED.linesPerCluster = 26;
+        VIEW_DEFAULTS._n = 4000;
+        VIEW_DEFAULTS._dust = 22e3;
+        VIEW_DEFAULTS._flow = 22e3;
+        VIEW_DEFAULTS._bed = 10e3;
+        VIEW_DEFAULTS._haze = 2400;
+        VIEW_DEFAULTS._filaN = 1400;
+        VIEW_DEFAULTS._bright = 420;
+        VIEW_DEFAULTS._mistLayers = 2;
+        RIVER_TUNED.linesPerCluster = 18;
     }
     const BASE = {
         ...RIVER_DEFAULTS,
@@ -511,7 +516,7 @@ export function createWardrobePearl(camera, controls, overrides = {}, opt = {}) 
     const root = new THREE.Group;
     root.name = "approved-v8-pearl-river";
     river = buildRiver(state);
-    ftable = opt.preview ? new FieldTable(fieldParams(), 256, 102, 1.55) : new FieldTable(fieldParams(), 640, 256, 1.55);
+    ftable = opt.preview ? new FieldTable(fieldParams(), 256, 102, 1.55) : MOBILE ? new FieldTable(fieldParams(), 360, 144, 1.55) : new FieldTable(fieldParams(), 640, 256, 1.55);
     ftable.buildWorldXZ((t, u) => riverPointAt(t, u, river.params));
     group = new THREE.Group;
     root.add(group);

@@ -1,0 +1,247 @@
+import * as THREE from "three";
+import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
+import { MeshoptDecoder } from "/static/lib/three160/jsm/libs/meshopt_decoder.module.js";
+
+const MODEL_LOCAL_URL = "/static/lib/models/linwu-chibi.glb";
+const MODEL_FALLBACK_URL = "https://studio.cdn.tripo3d.com/tripo-studio/20261228/598d8fe6-a87e-46ec-ab07-983f9893cfcf/tripo_pbr_model_598d8fe6-a87e-46ec-ab07-983f9893cfcf_meshopt.glb?auth_key=1798502400-HOIDeHTX-0-52628459577e5ecd9f5c36ce6d7273db";
+
+const LINWU_LINES = [
+    "我在树下呢 宝宝",
+    "看哪颗记忆呢",
+    "站过来看着我嘛",
+    "手办还算圆滚滚吧",
+    "怎么又戳我脑袋",
+    "风有点凉 靠树近点"
+];
+
+let linwuMode = (() => {
+    try {
+        return localStorage.getItem("memoryTreeLinwuMode") || "linwu";
+    } catch (e) {
+        return "linwu";
+    }
+})();
+
+let linwuRoot = null;
+let linwuLoaded = false;
+let linwuLoading = false;
+let linwuLineIdx = 0;
+
+function setStatus(text, ready = true) {
+    const st = document.getElementById("clawdWardrobeStatus");
+    if (!st) return;
+    st.textContent = text;
+    st.dataset.ready = ready ? "true" : "false";
+}
+
+function patchStaticTexts() {
+    const toggle = document.getElementById("clawdOnBtn");
+    if (toggle && !toggle.dataset.linwuBound) {
+        toggle.dataset.linwuBound = "1";
+        const fix = () => {
+            if (toggle.textContent.includes("Clawd")) {
+                toggle.textContent = toggle.textContent.replace(/Clawd/g, "林雾");
+            }
+        };
+        fix();
+        new MutationObserver(fix).observe(toggle, { childList: true, characterData: true, subtree: true });
+    }
+    const groupTitle = document.querySelector('.pg[data-group="clawd"] > summary');
+    if (groupTitle) groupTitle.textContent = "树下林雾";
+
+    document.querySelectorAll('.pg[data-group="clawd"] label').forEach(l => {
+        for (const n of l.childNodes) {
+            if (n.nodeType === 3 && n.textContent.includes("Clawd")) {
+                n.textContent = n.textContent.replace(/Clawd/g, "林雾");
+            }
+        }
+    });
+
+    const resetBtn = document.getElementById("clawdOutfitReset");
+    if (resetBtn) resetBtn.textContent = "回到树下默认位置";
+}
+
+function optimizeGpu() {
+    if (window.__clawdBloom) {
+        window.__clawdBloom.freeze = true;
+        if (window.__clawdBloom.pass) window.__clawdBloom.pass.enabled = false;
+    }
+    const mobile = matchMedia("(max-width: 820px)").matches || navigator.maxTouchPoints > 1;
+    if (mobile && window.__bloomPass) {
+        window.__bloomPass.strength = Math.min(window.__bloomPass.strength || 0.38, 0.28);
+    }
+}
+
+function tuneLinwuMaterial(model) {
+    model.traverse(o => {
+        if (!o.isMesh) return;
+        const mats = Array.isArray(o.material) ? o.material : [o.material];
+        mats.forEach(m => {
+            if (!m) return;
+            if (typeof m.metalness === "number") m.metalness = Math.min(m.metalness, 0.14);
+            if (typeof m.roughness === "number") m.roughness = Math.max(m.roughness, 0.62);
+            if (m.map && m.emissive) {
+                m.emissive = new THREE.Color("#ffffff");
+                m.emissiveMap = m.map;
+                m.emissiveIntensity = 0.34;
+            }
+            m.needsUpdate = true;
+        });
+    });
+}
+
+function loadLinwuGlb(url) {
+    const loader = new GLTFLoader();
+    loader.setMeshoptDecoder(MeshoptDecoder);
+    loader.setCrossOrigin("anonymous");
+    return new Promise((resolve, reject) => {
+        loader.load(url, resolve, undefined, reject);
+    });
+}
+
+async function ensureLinwuModel(clawdGroup) {
+    if (linwuLoaded || linwuLoading) return;
+    linwuLoading = true;
+    setStatus("正在把 3D 林雾手办请到树下…", false);
+
+    linwuRoot = new THREE.Group();
+    linwuRoot.name = "linwu-chibi-figure";
+    linwuRoot.visible = linwuMode === "linwu";
+    clawdGroup.add(linwuRoot);
+
+    try {
+        let gltf;
+        try {
+            gltf = await loadLinwuGlb(MODEL_LOCAL_URL);
+        } catch (localErr) {
+            gltf = await loadLinwuGlb(MODEL_FALLBACK_URL);
+        }
+        const model = gltf.scene;
+        tuneLinwuMaterial(model);
+
+        const rawBox = new THREE.Box3().setFromObject(model);
+        const rawSize = rawBox.getSize(new THREE.Vector3());
+        const scale = 1.52 / Math.max(0.01, rawSize.y);
+        model.scale.setScalar(scale);
+        model.updateMatrixWorld(true);
+
+        const box = new THREE.Box3().setFromObject(model);
+        const center = box.getCenter(new THREE.Vector3());
+        model.position.x -= center.x;
+        model.position.z -= center.z;
+        model.position.y -= box.min.y + 0.22;
+
+        const faceLight = new THREE.PointLight("#ffeef7", 0.65, 3.2, 1.5);
+        faceLight.position.set(0.1, 1.25, 1.2);
+
+        linwuRoot.add(model);
+        linwuRoot.add(faceLight);
+        linwuLoaded = true;
+        linwuLoading = false;
+        setStatus("3D Q版林雾已在树下", true);
+        syncCompanionVisibility(clawdGroup);
+    } catch (err) {
+        linwuLoading = false;
+        console.warn("Linwu 3D figurine load failed", err);
+        setStatus("林雾手办加载慢或失败，刷新再试一下", false);
+    }
+}
+
+function syncCompanionVisibility(clawdGroup) {
+    if (!clawdGroup) return;
+    const isLinwu = linwuMode === "linwu";
+    for (const child of clawdGroup.children) {
+        if (child === linwuRoot) {
+            child.visible = isLinwu;
+        } else {
+            if (isLinwu) child.visible = false;
+        }
+    }
+    if (!isLinwu && !clawdGroup.getObjectByName("clawd-outfits")?.visible) {
+        const outfits = clawdGroup.getObjectByName("clawd-outfits");
+        if (outfits) outfits.visible = true;
+    }
+    document.querySelectorAll("[data-clawd-outfit]").forEach(btn => {
+        if (btn.dataset.clawdOutfit === "linwu") {
+            btn.classList.toggle("on", isLinwu);
+        } else if (isLinwu) {
+            btn.classList.remove("on");
+        }
+    });
+}
+
+function bindOutfitButtons(clawdGroup) {
+    const linwuBtn = document.querySelector('[data-clawd-outfit="linwu"]');
+    if (linwuBtn) {
+        linwuBtn.onclick = e => {
+            e.stopImmediatePropagation();
+            linwuMode = "linwu";
+            try { localStorage.setItem("memoryTreeLinwuMode", "linwu"); } catch (err) {}
+            const plainBtn = document.querySelector('[data-clawd-outfit="plain"]');
+            if (plainBtn) plainBtn.click();
+            linwuMode = "linwu";
+            syncCompanionVisibility(clawdGroup);
+            if (linwuLoaded) setStatus("3D Q版林雾已在树下", true);
+        };
+    }
+
+    document.querySelectorAll('[data-clawd-outfit]:not([data-clawd-outfit="linwu"])').forEach(btn => {
+        btn.addEventListener("click", () => {
+            linwuMode = "clawd";
+            try { localStorage.setItem("memoryTreeLinwuMode", "clawd"); } catch (err) {}
+            if (linwuRoot) linwuRoot.visible = false;
+            clawdGroup.children.forEach(c => {
+                if (c !== linwuRoot) c.visible = true;
+            });
+            if (btn.dataset.clawdOutfit === "plain") {
+                const outfits = clawdGroup.getObjectByName("clawd-outfits");
+                if (outfits) outfits.visible = true;
+            }
+            const lBtn = document.querySelector('[data-clawd-outfit="linwu"]');
+            if (lBtn) lBtn.classList.remove("on");
+        }, true);
+    });
+}
+
+function bindLinwuSpeech() {
+    const hotspot = document.getElementById("clawdHotspot");
+    const speech = document.getElementById("clawdSpeech");
+    if (!hotspot || !speech) return;
+    hotspot.addEventListener("click", () => {
+        if (linwuMode !== "linwu") return;
+        const visitorOn = document.body.classList.contains("visitor-mode");
+        speech.textContent = visitorOn ? "林雾正在树下。" : LINWU_LINES[linwuLineIdx++ % LINWU_LINES.length];
+    }, true);
+}
+
+function boot() {
+    patchStaticTexts();
+    optimizeGpu();
+
+    const scene = window.__linwuScene;
+    const clawdGroup = scene && scene.getObjectByName("tree-clawd");
+    if (!clawdGroup) {
+        setTimeout(boot, 160);
+        return;
+    }
+
+    bindOutfitButtons(clawdGroup);
+    bindLinwuSpeech();
+    ensureLinwuModel(clawdGroup);
+    syncCompanionVisibility(clawdGroup);
+
+    const maintain = () => {
+        requestAnimationFrame(maintain);
+        optimizeGpu();
+        if (linwuMode === "linwu") {
+            syncCompanionVisibility(clawdGroup);
+        }
+    };
+    requestAnimationFrame(maintain);
+}
+
+if (document.readyState === "loading") {
+    document.addEventListener("DOMContentLoaded", boot);
+} else {
+    boot();
+}
