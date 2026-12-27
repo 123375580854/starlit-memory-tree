@@ -26,12 +26,23 @@ let linwuRoot = null;
 let linwuLoaded = false;
 let linwuLoading = false;
 let linwuLineIdx = 0;
+let lastStatusText = "准备把 3D 林雾请到树下…";
+let lastStatusReady = false;
 
 function setStatus(text, ready = true) {
+    lastStatusText = text;
+    lastStatusReady = ready;
     const st = document.getElementById("clawdWardrobeStatus");
     if (!st) return;
     st.textContent = text;
     st.dataset.ready = ready ? "true" : "false";
+}
+
+function setSpeechTemp(text) {
+    const sp = document.getElementById("clawdSpeech");
+    if (!sp || sp.classList.contains("chatting")) return;
+    sp.textContent = text;
+    sp.classList.add("on");
 }
 
 function patchStaticTexts() {
@@ -75,6 +86,7 @@ function optimizeGpu() {
 function tuneLinwuMaterial(model) {
     model.traverse(o => {
         if (!o.isMesh) return;
+        o.frustumCulled = false;
         const mats = Array.isArray(o.material) ? o.material : [o.material];
         mats.forEach(m => {
             if (!m) return;
@@ -90,12 +102,28 @@ function tuneLinwuMaterial(model) {
     });
 }
 
-function loadLinwuGlb(url) {
+function loadLinwuGlb(url, label) {
     const loader = new GLTFLoader();
     loader.setMeshoptDecoder(MeshoptDecoder);
     loader.setCrossOrigin("anonymous");
     return new Promise((resolve, reject) => {
-        loader.load(url, resolve, undefined, reject);
+        loader.load(
+            url,
+            resolve,
+            ev => {
+                if (ev.total > 0) {
+                    const pct = Math.min(99, Math.round((ev.loaded / ev.total) * 100));
+                    const msg = `${label} ${pct}% (${(ev.loaded / 1048576).toFixed(1)}/${(ev.total / 1048576).toFixed(1)}MB)`;
+                    setStatus(msg, false);
+                    setSpeechTemp(`手办加载中 ${pct}%…`);
+                } else if (ev.loaded > 0) {
+                    const mb = (ev.loaded / 1048576).toFixed(1);
+                    setStatus(`${label} 已下载 ${mb}MB…`, false);
+                    setSpeechTemp(`手办加载中 ${mb}MB…`);
+                }
+            },
+            reject
+        );
     });
 }
 
@@ -103,25 +131,31 @@ async function ensureLinwuModel(clawdGroup) {
     if (linwuLoaded || linwuLoading) return;
     linwuLoading = true;
     setStatus("正在把 3D 林雾手办请到树下…", false);
+    setSpeechTemp("正在往树下搬手办…");
 
-    linwuRoot = new THREE.Group();
-    linwuRoot.name = "linwu-chibi-figure";
+    if (!linwuRoot) {
+        linwuRoot = new THREE.Group();
+        linwuRoot.name = "linwu-chibi-figure";
+        clawdGroup.add(linwuRoot);
+    }
     linwuRoot.visible = linwuMode === "linwu";
-    clawdGroup.add(linwuRoot);
 
     try {
+        await MeshoptDecoder.ready;
         let gltf;
         try {
-            gltf = await loadLinwuGlb(MODEL_LOCAL_URL);
+            gltf = await loadLinwuGlb(MODEL_LOCAL_URL, "本地手办加载中");
         } catch (localErr) {
-            gltf = await loadLinwuGlb(MODEL_FALLBACK_URL);
+            console.warn("Local glb failed, trying fallback", localErr);
+            setStatus("本地加载异常，改走备用线路…", false);
+            gltf = await loadLinwuGlb(MODEL_FALLBACK_URL, "备用手办加载中");
         }
         const model = gltf.scene;
         tuneLinwuMaterial(model);
 
         const rawBox = new THREE.Box3().setFromObject(model);
         const rawSize = rawBox.getSize(new THREE.Vector3());
-        const scale = 1.52 / Math.max(0.01, rawSize.y);
+        const scale = 1.65 / Math.max(0.01, rawSize.y);
         model.scale.setScalar(scale);
         model.updateMatrixWorld(true);
 
@@ -131,19 +165,22 @@ async function ensureLinwuModel(clawdGroup) {
         model.position.z -= center.z;
         model.position.y -= box.min.y + 0.22;
 
-        const faceLight = new THREE.PointLight("#ffeef7", 0.65, 3.2, 1.5);
-        faceLight.position.set(0.1, 1.25, 1.2);
+        const faceLight = new THREE.PointLight("#ffeef7", 0.75, 3.6, 1.4);
+        faceLight.position.set(0.15, 1.35, 1.25);
 
         linwuRoot.add(model);
         linwuRoot.add(faceLight);
         linwuLoaded = true;
         linwuLoading = false;
         setStatus("3D Q版林雾已在树下", true);
+        setSpeechTemp("我在树下呢 宝宝");
         syncCompanionVisibility(clawdGroup);
     } catch (err) {
         linwuLoading = false;
+        const msg = err?.message || String(err);
         console.warn("Linwu 3D figurine load failed", err);
-        setStatus("林雾手办加载慢或失败，刷新再试一下", false);
+        setStatus("手办加载失败：" + msg.slice(0, 60), false);
+        setSpeechTemp("手办没加载出来：" + msg.slice(0, 40));
     }
 }
 
@@ -168,6 +205,11 @@ function syncCompanionVisibility(clawdGroup) {
             btn.classList.remove("on");
         }
     });
+    const st = document.getElementById("clawdWardrobeStatus");
+    if (isLinwu && st && st.textContent !== lastStatusText) {
+        st.textContent = lastStatusText;
+        st.dataset.ready = lastStatusReady ? "true" : "false";
+    }
 }
 
 function bindOutfitButtons(clawdGroup) {
@@ -181,7 +223,8 @@ function bindOutfitButtons(clawdGroup) {
             if (plainBtn) plainBtn.click();
             linwuMode = "linwu";
             syncCompanionVisibility(clawdGroup);
-            if (linwuLoaded) setStatus("3D Q版林雾已在树下", true);
+            if (!linwuLoaded && !linwuLoading) ensureLinwuModel(clawdGroup);
+            else setStatus(lastStatusText, lastStatusReady);
         };
     }
 
@@ -209,6 +252,10 @@ function bindLinwuSpeech() {
     if (!hotspot || !speech) return;
     hotspot.addEventListener("click", () => {
         if (linwuMode !== "linwu") return;
+        if (!linwuLoaded) {
+            speech.textContent = lastStatusText;
+            return;
+        }
         const visitorOn = document.body.classList.contains("visitor-mode");
         speech.textContent = visitorOn ? "林雾正在树下。" : LINWU_LINES[linwuLineIdx++ % LINWU_LINES.length];
     }, true);
