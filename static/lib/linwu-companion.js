@@ -2,8 +2,14 @@ import * as THREE from "three";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { MeshoptDecoder } from "/static/lib/three160/jsm/libs/meshopt_decoder.module.js";
 
-const MODEL_LOCAL_URL = "/static/lib/models/linwu-chibi.glb?v=20261228-2";
-const MODEL_FALLBACK_URL = "https://studio.cdn.tripo3d.com/tripo-studio/20261228/598d8fe6-a87e-46ec-ab07-983f9893cfcf/tripo_pbr_model_598d8fe6-a87e-46ec-ab07-983f9893cfcf_meshopt.glb?auth_key=1798502400-HOIDeHTX-0-52628459577e5ecd9f5c36ce6d7273db";
+const MODEL_CANDIDATES = [
+    { url: "/static/lib/models/linwu-chibi-lite.glb?v=20261228-3", label: "轻量手办" },
+    { url: "/static/lib/models/linwu-chibi.glb?v=20261228-3", label: "本地手办" },
+    {
+        url: "https://studio.cdn.tripo3d.com/tripo-studio/20261228/598d8fe6-a87e-46ec-ab07-983f9893cfcf/tripo_pbr_model_598d8fe6-a87e-46ec-ab07-983f9893cfcf_meshopt.glb?auth_key=1798502400-HOIDeHTX-0-52628459577e5ecd9f5c36ce6d7273db",
+        label: "云端手办"
+    }
+];
 
 const LINWU_LINES = [
     "我在树下呢 宝宝",
@@ -138,36 +144,61 @@ function computeTrueMeshBox(model) {
     return box;
 }
 
-function loadLinwuGlb(url, label) {
+async function fetchGlbWithProgress(url, label) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 35000);
+    try {
+        const res = await fetch(url, { signal: controller.signal });
+        if (!res.ok) throw new Error("HTTP " + res.status);
+        const total = +(res.headers.get("content-length") || 0);
+        if (!res.body) {
+            const buf = await res.arrayBuffer();
+            return buf;
+        }
+        const reader = res.body.getReader();
+        const chunks = [];
+        let loaded = 0;
+        while (true) {
+            const { done, value } = await reader.read();
+            if (done) break;
+            chunks.push(value);
+            loaded += value.byteLength;
+            if (total > 0) {
+                const pct = Math.min(99, Math.round((loaded / total) * 100));
+                setStatus(`${label} ${pct}% (${(loaded / 1048576).toFixed(1)}/${(total / 1048576).toFixed(1)}MB)`, false);
+                setSpeechTemp(`手办加载中 ${pct}%…`);
+            } else {
+                const mb = (loaded / 1048576).toFixed(1);
+                setStatus(`${label} ${mb}MB…`, false);
+                setSpeechTemp(`手办加载中 ${mb}MB…`);
+            }
+        }
+        const out = new Uint8Array(loaded);
+        let offset = 0;
+        for (const c of chunks) {
+            out.set(c, offset);
+            offset += c.byteLength;
+        }
+        return out.buffer;
+    } finally {
+        clearTimeout(timer);
+    }
+}
+
+async function parseGlbBuffer(buffer) {
+    await MeshoptDecoder.ready;
     const loader = new GLTFLoader();
     loader.setMeshoptDecoder(MeshoptDecoder);
-    loader.setCrossOrigin("anonymous");
     return new Promise((resolve, reject) => {
-        loader.load(
-            url,
-            resolve,
-            ev => {
-                if (ev.total > 0) {
-                    const pct = Math.min(99, Math.round((ev.loaded / ev.total) * 100));
-                    const msg = `${label} ${pct}% (${(ev.loaded / 1048576).toFixed(1)}/${(ev.total / 1048576).toFixed(1)}MB)`;
-                    setStatus(msg, false);
-                    setSpeechTemp(`手办加载中 ${pct}%…`);
-                } else if (ev.loaded > 0) {
-                    const mb = (ev.loaded / 1048576).toFixed(1);
-                    setStatus(`${label} 已下载 ${mb}MB…`, false);
-                    setSpeechTemp(`手办加载中 ${mb}MB…`);
-                }
-            },
-            reject
-        );
+        loader.parse(buffer, "", resolve, reject);
     });
 }
 
 async function ensureLinwuModel(clawdGroup) {
     if (linwuLoaded || linwuLoading) return;
     linwuLoading = true;
-    setStatus("正在把 3D 林雾手办请到树下…", false);
-    setSpeechTemp("正在往树下搬手办…");
+    setStatus("正在准备加载 3D 林雾手办…", false);
+    setSpeechTemp("正在把林雾请到树下…");
 
     if (!linwuRoot) {
         linwuRoot = new THREE.Group();
@@ -176,16 +207,29 @@ async function ensureLinwuModel(clawdGroup) {
     }
     linwuRoot.visible = linwuMode === "linwu";
 
-    try {
-        await MeshoptDecoder.ready;
-        let gltf;
+    let gltf = null;
+    let lastErr = null;
+    for (const cand of MODEL_CANDIDATES) {
         try {
-            gltf = await loadLinwuGlb(MODEL_LOCAL_URL, "手办加载中");
-        } catch (localErr) {
-            console.warn("Local glb failed, trying fallback", localErr);
-            setStatus("本地加载异常，改走备用线路…", false);
-            gltf = await loadLinwuGlb(MODEL_FALLBACK_URL, "备用加载中");
+            const buf = await fetchGlbWithProgress(cand.url, cand.label);
+            setStatus(`正在解码 ${cand.label}…`, false);
+            gltf = await parseGlbBuffer(buf);
+            break;
+        } catch (err) {
+            lastErr = err;
+            console.warn("Model candidate failed:", cand.label, err);
         }
+    }
+
+    if (!gltf) {
+        linwuLoading = false;
+        const msg = lastErr?.message || String(lastErr || "未知错误");
+        setStatus("手办没加载出来：" + msg.slice(0, 60), false);
+        setSpeechTemp("手办加载失败：" + msg.slice(0, 36));
+        return;
+    }
+
+    try {
         const model = gltf.scene;
         const meshCount = tuneLinwuMaterial(model);
 
@@ -219,9 +263,8 @@ async function ensureLinwuModel(clawdGroup) {
     } catch (err) {
         linwuLoading = false;
         const msg = err?.message || String(err);
-        console.warn("Linwu 3D figurine load failed", err);
-        setStatus("手办加载失败：" + msg.slice(0, 60), false);
-        setSpeechTemp("手办没加载出来：" + msg.slice(0, 40));
+        setStatus("手办组装失败：" + msg.slice(0, 60), false);
+        setSpeechTemp("手办组装失败：" + msg.slice(0, 36));
     }
 }
 
