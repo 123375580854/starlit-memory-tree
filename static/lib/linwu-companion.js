@@ -2,14 +2,7 @@ import * as THREE from "three";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { MeshoptDecoder } from "/static/lib/three160/jsm/libs/meshopt_decoder.module.js";
 
-const MODEL_CANDIDATES = [
-    { url: "/static/lib/models/linwu-chibi-lite.glb?v=20261228-3", label: "轻量手办" },
-    { url: "/static/lib/models/linwu-chibi.glb?v=20261228-3", label: "本地手办" },
-    {
-        url: "https://studio.cdn.tripo3d.com/tripo-studio/20261228/598d8fe6-a87e-46ec-ab07-983f9893cfcf/tripo_pbr_model_598d8fe6-a87e-46ec-ab07-983f9893cfcf_meshopt.glb?auth_key=1798502400-HOIDeHTX-0-52628459577e5ecd9f5c36ce6d7273db",
-        label: "云端手办"
-    }
-];
+const MODEL_LITE_URL = "/static/lib/models/linwu-chibi-lite.glb?v=20261228-4";
 
 const LINWU_LINES = [
     "我在树下呢 宝宝",
@@ -152,8 +145,7 @@ async function fetchGlbWithProgress(url, label) {
         if (!res.ok) throw new Error("HTTP " + res.status);
         const total = +(res.headers.get("content-length") || 0);
         if (!res.body) {
-            const buf = await res.arrayBuffer();
-            return buf;
+            return await res.arrayBuffer();
         }
         const reader = res.body.getReader();
         const chunks = [];
@@ -208,24 +200,16 @@ async function ensureLinwuModel(clawdGroup) {
     linwuRoot.visible = linwuMode === "linwu";
 
     let gltf = null;
-    let lastErr = null;
-    for (const cand of MODEL_CANDIDATES) {
-        try {
-            const buf = await fetchGlbWithProgress(cand.url, cand.label);
-            setStatus(`正在解码 ${cand.label}…`, false);
-            gltf = await parseGlbBuffer(buf);
-            break;
-        } catch (err) {
-            lastErr = err;
-            console.warn("Model candidate failed:", cand.label, err);
-        }
-    }
-
-    if (!gltf) {
+    try {
+        const buf = await fetchGlbWithProgress(MODEL_LITE_URL, "轻量手办");
+        setStatus("正在解码轻量手办…", false);
+        gltf = await parseGlbBuffer(buf);
+    } catch (err) {
         linwuLoading = false;
-        const msg = lastErr?.message || String(lastErr || "未知错误");
-        setStatus("手办没加载出来：" + msg.slice(0, 60), false);
-        setSpeechTemp("手办加载失败：" + msg.slice(0, 36));
+        const msg = err?.message || String(err || "未知错误");
+        console.warn("Linwu lite figurine load failed", err);
+        setStatus("轻量手办加载失败：" + msg.slice(0, 70), false);
+        setSpeechTemp("手办失败：" + msg.slice(0, 45));
         return;
     }
 
