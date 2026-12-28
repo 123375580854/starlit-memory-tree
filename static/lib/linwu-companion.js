@@ -84,22 +84,68 @@ function optimizeGpu() {
 }
 
 function tuneLinwuMaterial(model) {
+    let meshCount = 0;
     model.traverse(o => {
         if (!o.isMesh) return;
+        meshCount++;
+        o.visible = true;
         o.frustumCulled = false;
+        if (o.geometry) {
+            o.geometry.computeBoundingBox();
+            o.geometry.computeBoundingSphere();
+        }
         const mats = Array.isArray(o.material) ? o.material : [o.material];
-        mats.forEach(m => {
-            if (!m) return;
-            if (typeof m.metalness === "number") m.metalness = Math.min(m.metalness, 0.14);
-            if (typeof m.roughness === "number") m.roughness = Math.max(m.roughness, 0.62);
-            if (m.map && m.emissive) {
+        const nextMats = mats.map(m => {
+            if (!m) {
+                return new THREE.MeshStandardMaterial({ color: "#d8ccd6", roughness: 0.7, metalness: 0 });
+            }
+            m.visible = true;
+            m.side = THREE.DoubleSide;
+            m.transparent = false;
+            m.opacity = 1;
+            m.depthWrite = true;
+            m.depthTest = true;
+            if (typeof m.metalness === "number") m.metalness = 0.05;
+            if (typeof m.roughness === "number") m.roughness = 0.75;
+            if (m.map) {
                 m.emissive = new THREE.Color("#ffffff");
                 m.emissiveMap = m.map;
-                m.emissiveIntensity = 0.34;
+                m.emissiveIntensity = 0.65;
+            } else if (m.emissive) {
+                m.emissive = new THREE.Color("#f0dce8");
+                m.emissiveIntensity = 0.25;
             }
             m.needsUpdate = true;
+            return m;
         });
+        o.material = Array.isArray(o.material) ? nextMats : nextMats[0];
     });
+    return meshCount;
+}
+
+function computeTrueMeshBox(model) {
+    model.updateMatrixWorld(true);
+    const box = new THREE.Box3();
+    const tmp = new THREE.Box3();
+    let count = 0;
+    model.traverse(o => {
+        if (!o.isMesh || !o.geometry) return;
+        const pos = o.geometry.attributes?.position;
+        if (!pos || pos.count === 0) return;
+        tmp.makeEmpty();
+        const v = new THREE.Vector3();
+        for (let i = 0; i < pos.count; i++) {
+            v.fromBufferAttribute(pos, i);
+            if (!Number.isFinite(v.x) || !Number.isFinite(v.y) || !Number.isFinite(v.z)) continue;
+            v.applyMatrix4(o.matrixWorld);
+            tmp.expandByPoint(v);
+        }
+        if (!tmp.isEmpty()) {
+            box.union(tmp);
+            count++;
+        }
+    });
+    return { box, count };
 }
 
 function loadLinwuGlb(url, label) {
@@ -151,28 +197,41 @@ async function ensureLinwuModel(clawdGroup) {
             gltf = await loadLinwuGlb(MODEL_FALLBACK_URL, "备用手办加载中");
         }
         const model = gltf.scene;
-        tuneLinwuMaterial(model);
+        const meshCount = tuneLinwuMaterial(model);
 
-        const rawBox = new THREE.Box3().setFromObject(model);
+        const { box: rawBox } = computeTrueMeshBox(model);
         const rawSize = rawBox.getSize(new THREE.Vector3());
-        const scale = 1.65 / Math.max(0.01, rawSize.y);
+        const maxDim = Math.max(0.001, rawSize.x, rawSize.y, rawSize.z);
+        const scale = 2.0 / maxDim;
         model.scale.setScalar(scale);
         model.updateMatrixWorld(true);
 
-        const box = new THREE.Box3().setFromObject(model);
+        const { box } = computeTrueMeshBox(model);
         const center = box.getCenter(new THREE.Vector3());
         model.position.x -= center.x;
         model.position.z -= center.z;
-        model.position.y -= box.min.y + 0.22;
+        model.position.y -= box.min.y + 0.15;
 
-        const faceLight = new THREE.PointLight("#ffeef7", 0.75, 3.6, 1.4);
-        faceLight.position.set(0.15, 1.35, 1.25);
+        const faceLight = new THREE.PointLight("#fff2f8", 1.8, 5, 1.2);
+        faceLight.position.set(0.2, 1.6, 1.8);
+        const backRim = new THREE.PointLight("#d7b5ff", 1.0, 5, 1.2);
+        backRim.position.set(-0.5, 1.8, -1.5);
 
         linwuRoot.add(model);
         linwuRoot.add(faceLight);
+        linwuRoot.add(backRim);
+
+        window.__linwuModelDbg = {
+            meshCount,
+            rawSize: [ +rawSize.x.toFixed(3), +rawSize.y.toFixed(3), +rawSize.z.toFixed(3) ],
+            scale: +scale.toFixed(4),
+            pos: [ +model.position.x.toFixed(2), +model.position.y.toFixed(2), +model.position.z.toFixed(2) ],
+            groupWorld: linwuRoot.getWorldPosition(new THREE.Vector3())
+        };
+
         linwuLoaded = true;
         linwuLoading = false;
-        setStatus("3D Q版林雾已在树下", true);
+        setStatus(`3D Q版林雾已在树下 (${meshCount}件网格, 原高${rawSize.y.toFixed(2)})`, true);
         setSpeechTemp("我在树下呢 宝宝");
         syncCompanionVisibility(clawdGroup);
     } catch (err) {
