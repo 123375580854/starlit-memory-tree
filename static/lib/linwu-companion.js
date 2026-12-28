@@ -2,7 +2,7 @@ import * as THREE from "three";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { MeshoptDecoder } from "/static/lib/three160/jsm/libs/meshopt_decoder.module.js";
 
-const MODEL_LOCAL_URL = "/static/lib/models/linwu-chibi.glb";
+const MODEL_LOCAL_URL = "/static/lib/models/linwu-chibi.glb?v=20261228-2";
 const MODEL_FALLBACK_URL = "https://studio.cdn.tripo3d.com/tripo-studio/20261228/598d8fe6-a87e-46ec-ab07-983f9893cfcf/tripo_pbr_model_598d8fe6-a87e-46ec-ab07-983f9893cfcf_meshopt.glb?auth_key=1798502400-HOIDeHTX-0-52628459577e5ecd9f5c36ce6d7273db";
 
 const LINWU_LINES = [
@@ -90,29 +90,24 @@ function tuneLinwuMaterial(model) {
         meshCount++;
         o.visible = true;
         o.frustumCulled = false;
-        if (o.geometry) {
-            o.geometry.computeBoundingBox();
-            o.geometry.computeBoundingSphere();
-        }
         const mats = Array.isArray(o.material) ? o.material : [o.material];
         const nextMats = mats.map(m => {
             if (!m) {
-                return new THREE.MeshStandardMaterial({ color: "#d8ccd6", roughness: 0.7, metalness: 0 });
+                return new THREE.MeshStandardMaterial({ color: "#e8dce6", roughness: 0.72, metalness: 0.04 });
             }
             m.visible = true;
-            m.side = THREE.DoubleSide;
             m.transparent = false;
             m.opacity = 1;
             m.depthWrite = true;
             m.depthTest = true;
-            if (typeof m.metalness === "number") m.metalness = 0.05;
-            if (typeof m.roughness === "number") m.roughness = 0.75;
-            if (m.map) {
+            if (typeof m.metalness === "number") m.metalness = Math.min(m.metalness, 0.08);
+            if (typeof m.roughness === "number") m.roughness = Math.max(m.roughness, 0.72);
+            if (m.map && m.emissive) {
                 m.emissive = new THREE.Color("#ffffff");
                 m.emissiveMap = m.map;
-                m.emissiveIntensity = 0.65;
+                m.emissiveIntensity = 0.55;
             } else if (m.emissive) {
-                m.emissive = new THREE.Color("#f0dce8");
+                m.emissive = new THREE.Color("#ebd6e4");
                 m.emissiveIntensity = 0.25;
             }
             m.needsUpdate = true;
@@ -127,25 +122,20 @@ function computeTrueMeshBox(model) {
     model.updateMatrixWorld(true);
     const box = new THREE.Box3();
     const tmp = new THREE.Box3();
-    let count = 0;
+    const v = new THREE.Vector3();
     model.traverse(o => {
-        if (!o.isMesh || !o.geometry) return;
-        const pos = o.geometry.attributes?.position;
+        const pos = o.isMesh && o.geometry?.attributes?.position;
         if (!pos || pos.count === 0) return;
         tmp.makeEmpty();
-        const v = new THREE.Vector3();
         for (let i = 0; i < pos.count; i++) {
             v.fromBufferAttribute(pos, i);
             if (!Number.isFinite(v.x) || !Number.isFinite(v.y) || !Number.isFinite(v.z)) continue;
             v.applyMatrix4(o.matrixWorld);
             tmp.expandByPoint(v);
         }
-        if (!tmp.isEmpty()) {
-            box.union(tmp);
-            count++;
-        }
+        if (!tmp.isEmpty()) box.union(tmp);
     });
-    return { box, count };
+    return box;
 }
 
 function loadLinwuGlb(url, label) {
@@ -190,29 +180,29 @@ async function ensureLinwuModel(clawdGroup) {
         await MeshoptDecoder.ready;
         let gltf;
         try {
-            gltf = await loadLinwuGlb(MODEL_LOCAL_URL, "本地手办加载中");
+            gltf = await loadLinwuGlb(MODEL_LOCAL_URL, "手办加载中");
         } catch (localErr) {
             console.warn("Local glb failed, trying fallback", localErr);
             setStatus("本地加载异常，改走备用线路…", false);
-            gltf = await loadLinwuGlb(MODEL_FALLBACK_URL, "备用手办加载中");
+            gltf = await loadLinwuGlb(MODEL_FALLBACK_URL, "备用加载中");
         }
         const model = gltf.scene;
         const meshCount = tuneLinwuMaterial(model);
 
-        const { box: rawBox } = computeTrueMeshBox(model);
+        const rawBox = computeTrueMeshBox(model);
         const rawSize = rawBox.getSize(new THREE.Vector3());
         const maxDim = Math.max(0.001, rawSize.x, rawSize.y, rawSize.z);
-        const scale = 2.0 / maxDim;
+        const scale = 2.2 / maxDim;
         model.scale.setScalar(scale);
         model.updateMatrixWorld(true);
 
-        const { box } = computeTrueMeshBox(model);
+        const box = computeTrueMeshBox(model);
         const center = box.getCenter(new THREE.Vector3());
         model.position.x -= center.x;
         model.position.z -= center.z;
-        model.position.y -= box.min.y + 0.15;
+        model.position.y -= box.min.y + 0.14;
 
-        const faceLight = new THREE.PointLight("#fff2f8", 1.8, 5, 1.2);
+        const faceLight = new THREE.PointLight("#fff4fa", 1.8, 5, 1.2);
         faceLight.position.set(0.2, 1.6, 1.8);
         const backRim = new THREE.PointLight("#d7b5ff", 1.0, 5, 1.2);
         backRim.position.set(-0.5, 1.8, -1.5);
@@ -221,17 +211,9 @@ async function ensureLinwuModel(clawdGroup) {
         linwuRoot.add(faceLight);
         linwuRoot.add(backRim);
 
-        window.__linwuModelDbg = {
-            meshCount,
-            rawSize: [ +rawSize.x.toFixed(3), +rawSize.y.toFixed(3), +rawSize.z.toFixed(3) ],
-            scale: +scale.toFixed(4),
-            pos: [ +model.position.x.toFixed(2), +model.position.y.toFixed(2), +model.position.z.toFixed(2) ],
-            groupWorld: linwuRoot.getWorldPosition(new THREE.Vector3())
-        };
-
         linwuLoaded = true;
         linwuLoading = false;
-        setStatus(`3D Q版林雾已在树下 (${meshCount}件网格, 原高${rawSize.y.toFixed(2)})`, true);
+        setStatus(`3D Q版林雾已在树下 (${meshCount}件网格)`, true);
         setSpeechTemp("我在树下呢 宝宝");
         syncCompanionVisibility(clawdGroup);
     } catch (err) {
